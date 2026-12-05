@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import {
   DndContext,
   PointerSensor,
@@ -389,7 +389,7 @@ function SortableRepoBlock({
   );
 }
 
-export function Sidebar({
+export const Sidebar = memo(function Sidebar({
   meta,
   repos,
   issues,
@@ -1038,4 +1038,4 @@ export function Sidebar({
       </div>
     </aside>
   );
-}
+});

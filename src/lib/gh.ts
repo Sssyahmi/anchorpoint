@@ -1,6 +1,12 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { GhState, IssueComment, IssueLabel } from "./types";
+import type {
+  GhState,
+  IssueComment,
+  IssueLabel,
+  LinkedPullRequest,
+  PrState,
+} from "./types";
 import type { UpsertIssueInput } from "./db";
 
 const execFileAsync = promisify(execFile);
@@ -450,4 +456,181 @@ export async function editGhIssue(
     if (typeof l === "string" && l.trim()) args.push(`--remove-label=${l.trim()}`);
   }
   await runGh(args);
+}
+
+interface RawGraphQlPrNode {
+  __typename?: string;
+  number?: number;
+  title?: string;
+  state?: string;
+  isDraft?: boolean;
+  url?: string;
+  mergedAt?: string | null;
+  repository?: { nameWithOwner?: string };
+}
+
+function normalizePrState(raw?: string): PrState {
+  const up = (raw ?? "").toUpperCase();
+  if (up === "MERGED") return "MERGED";
+  if (up === "CLOSED") return "CLOSED";
+  return "OPEN";
+}
+
+function prSortRank(pr: LinkedPullRequest): number {
+  if (pr.state === "OPEN" && !pr.isDraft) return 0;
+  if (pr.state === "OPEN" && pr.isDraft) return 1;
+  if (pr.state === "MERGED") return 2;
+  return 3;
+}
+
+/**
+ * Fetches pull requests linked to a batch of issues in a repository using
+ * GitHub GraphQL (covering both `Closes #N` development links and cross-referenced PRs).
+ */
+export async function fetchLinkedPrsForIssues(
+  repo: string,
+  issueNumbers: number[]
+): Promise<Map<number, LinkedPullRequest[]>> {
+  const result = new Map<number, LinkedPullRequest[]>();
+  if (!isValidRepoName(repo)) {
+    throw new Error(`Invalid repository name: ${repo}`);
+  }
+
+  const uniqueNums = Array.from(
+    new Set(issueNumbers.filter((n) => Number.isInteger(n) && n > 0))
+  );
+  if (uniqueNums.length === 0) return result;
+
+  const [owner, name] = repo.split("/");
+  const CHUNK_SIZE = 25;
+
+  for (let start = 0; start < uniqueNums.length; start += CHUNK_SIZE) {
+    const chunk = uniqueNums.slice(start, start + CHUNK_SIZE);
+    const issueFields = chunk
+      .map(
+        (num, idx) => `
+      i_${idx}: issue(number: ${num}) {
+        number
+        closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {
+          nodes {
+            number
+            title
+            state
+            isDraft
+            url
+            mergedAt
+            repository { nameWithOwner }
+          }
+        }
+        timelineItems(first: 25, itemTypes: [CROSS_REFERENCED_EVENT, CONNECTED_EVENT]) {
+          nodes {
+            ... on CrossReferencedEvent {
+              source {
+                __typename
+                ... on PullRequest {
+                  number
+                  title
+                  state
+                  isDraft
+                  url
+                  mergedAt
+                  repository { nameWithOwner }
+                }
+              }
+            }
+            ... on ConnectedEvent {
+              subject {
+                __typename
+                ... on PullRequest {
+                  number
+                  title
+                  state
+                  isDraft
+                  url
+                  mergedAt
+                  repository { nameWithOwner }
+                }
+              }
+            }
+          }
+        }
+      }`
+      )
+      .join("\n");
+
+    const query = `query($owner: String!, $name: String!) {
+      repository(owner: $owner, name: $name) {
+        ${issueFields}
+      }
+    }`;
+
+    const out = await runGh(
+      [
+        "api",
+        "graphql",
+        "-F",
+        `owner=${owner}`,
+        "-F",
+        `name=${name}`,
+        "-f",
+        `query=${query}`,
+      ],
+      25_000
+    );
+
+    const parsed = JSON.parse(out || "{}") as {
+      data?: {
+        repository?: Record<
+          string,
+          {
+            number?: number;
+            closedByPullRequestsReferences?: { nodes?: RawGraphQlPrNode[] };
+            timelineItems?: {
+              nodes?: Array<{
+                source?: RawGraphQlPrNode;
+                subject?: RawGraphQlPrNode;
+              }>;
+            };
+          } | null
+        >;
+      };
+    };
+
+    const repoData = parsed.data?.repository ?? {};
+    chunk.forEach((num, idx) => {
+      const node = repoData[`i_${idx}`];
+      if (!node) return;
+
+      const byKey = new Map<string, LinkedPullRequest>();
+      const addPr = (pr?: RawGraphQlPrNode | null) => {
+        if (!pr || !pr.number || !pr.url) return;
+        const prRepo = pr.repository?.nameWithOwner || repo;
+        const key = `${prRepo}#${pr.number}`;
+        byKey.set(key, {
+          number: pr.number,
+          title: pr.title || `PR #${pr.number}`,
+          state: normalizePrState(pr.state),
+          isDraft: Boolean(pr.isDraft),
+          url: pr.url,
+          repo: prRepo,
+          mergedAt: pr.mergedAt ?? null,
+        });
+      };
+
+      for (const pr of node.closedByPullRequestsReferences?.nodes ?? []) {
+        addPr(pr);
+      }
+      for (const item of node.timelineItems?.nodes ?? []) {
+        if (item.source?.__typename === "PullRequest") addPr(item.source);
+        if (item.subject?.__typename === "PullRequest") addPr(item.subject);
+      }
+
+      const list = Array.from(byKey.values()).sort(
+        (a, b) => prSortRank(a) - prSortRank(b) || b.number - a.number
+      );
+      result.set(num, list);
+    });
+  }
+
+  return result;
 }

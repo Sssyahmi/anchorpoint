@@ -53,6 +53,41 @@ export function BackgroundPicker({
   const [uploadingBg, setUploadingBg] = useState(false);
   const [uploadingWalker, setUploadingWalker] = useState(false);
 
+  // Local draft slider states so dragging sliders never re-renders the entire workspace
+  const [draftOpacity, setDraftOpacity] = useState(value.opacity);
+  const [draftSize, setDraftSize] = useState(walker.size);
+  const [draftSpeed, setDraftSpeed] = useState(walker.speed);
+
+  useEffect(() => {
+    setDraftOpacity(value.opacity);
+  }, [value.opacity]);
+
+  useEffect(() => {
+    setDraftSize(walker.size);
+  }, [walker.size]);
+
+  useEffect(() => {
+    setDraftSpeed(walker.speed);
+  }, [walker.speed]);
+
+  const commitOpacity = (next: number) => {
+    if (Math.abs(next - value.opacity) > 0.001) {
+      onChange({ ...value, opacity: next });
+    }
+  };
+
+  const commitSize = (next: number) => {
+    if (next !== walker.size) {
+      onChangeWalker({ ...walker, size: next });
+    }
+  };
+
+  const commitSpeed = (next: number) => {
+    if (next !== walker.speed) {
+      onChangeWalker({ ...walker, speed: next });
+    }
+  };
+
   const bgFileInputRef = useRef<HTMLInputElement | null>(null);
   const walkerFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -278,12 +313,12 @@ export function BackgroundPicker({
               />
             </div>
 
-            {/* Opacity slider */}
+            {/* Opacity slider (live CSS var update — zero parent re-renders while dragging) */}
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                 <span>Visibility</span>
                 <span className="font-mono">
-                  {Math.round(value.opacity * 100)}%
+                  {Math.round(draftOpacity * 100)}%
                 </span>
               </div>
               <input
@@ -292,16 +327,24 @@ export function BackgroundPicker({
                 max={100}
                 step={1}
                 disabled={!value.url}
-                value={Math.round(value.opacity * 100)}
-                onChange={(e) =>
-                  onChange({ ...value, opacity: Number(e.target.value) / 100 })
-                }
+                value={Math.round(draftOpacity * 100)}
+                onChange={(e) => {
+                  const next = Number(e.target.value) / 100;
+                  setDraftOpacity(next);
+                  document.documentElement.style.setProperty(
+                    "--bg-layer-opacity",
+                    String(next)
+                  );
+                }}
+                onPointerUp={() => commitOpacity(draftOpacity)}
+                onKeyUp={() => commitOpacity(draftOpacity)}
+                onBlur={() => commitOpacity(draftOpacity)}
                 className="w-full accent-[var(--primary)] cursor-pointer disabled:opacity-40"
               />
             </div>
 
             {/* Background preset grid */}
-            <div className="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-0.5">
+            <div className="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-0.5 [contain:layout_paint]">
               <button
                 type="button"
                 onClick={() => onChange({ ...value, id: "none", url: null })}
@@ -340,6 +383,8 @@ export function BackgroundPicker({
                     <img
                       src={preset.url}
                       alt={preset.label}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover [image-rendering:pixelated]"
                     />
                     <div className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-black/65 text-[10px] font-medium text-white truncate">
@@ -418,12 +463,12 @@ export function BackgroundPicker({
               </Button>
             </div>
 
-            {/* Size & Speed sliders */}
+            {/* Size & Speed sliders (live CSS var + commit on release) */}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                   <span>Size</span>
-                  <span className="font-mono">{walker.size}px</span>
+                  <span className="font-mono">{draftSize}px</span>
                 </div>
                 <input
                   type="range"
@@ -431,10 +476,18 @@ export function BackgroundPicker({
                   max={96}
                   step={2}
                   disabled={walker.items.length === 0}
-                  value={walker.size}
-                  onChange={(e) =>
-                    onChangeWalker({ ...walker, size: Number(e.target.value) })
-                  }
+                  value={draftSize}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setDraftSize(next);
+                    document.documentElement.style.setProperty(
+                      "--walker-size",
+                      `${next}px`
+                    );
+                  }}
+                  onPointerUp={() => commitSize(draftSize)}
+                  onKeyUp={() => commitSize(draftSize)}
+                  onBlur={() => commitSize(draftSize)}
                   className="w-full accent-[var(--primary)] cursor-pointer disabled:opacity-40"
                 />
               </div>
@@ -442,7 +495,7 @@ export function BackgroundPicker({
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                   <span>Speed</span>
-                  <span className="font-mono">{walker.speed}</span>
+                  <span className="font-mono">{draftSpeed}</span>
                 </div>
                 <input
                   type="range"
@@ -450,17 +503,18 @@ export function BackgroundPicker({
                   max={120}
                   step={4}
                   disabled={walker.items.length === 0}
-                  value={walker.speed}
-                  onChange={(e) =>
-                    onChangeWalker({ ...walker, speed: Number(e.target.value) })
-                  }
+                  value={draftSpeed}
+                  onChange={(e) => setDraftSpeed(Number(e.target.value))}
+                  onPointerUp={() => commitSpeed(draftSpeed)}
+                  onKeyUp={() => commitSpeed(draftSpeed)}
+                  onBlur={() => commitSpeed(draftSpeed)}
                   className="w-full accent-[var(--primary)] cursor-pointer disabled:opacity-40"
                 />
               </div>
             </div>
 
             {/* Multi-select walker preset grid */}
-            <div className="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-0.5">
+            <div className="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-0.5 [contain:layout_paint]">
               {allWalkerPresets.map((preset) => {
                 const active = activeWalkerIds.has(preset.id);
                 return (
@@ -484,6 +538,8 @@ export function BackgroundPicker({
                     <img
                       src={preset.walkUrl}
                       alt={preset.label}
+                      loading="lazy"
+                      decoding="async"
                       className="h-9 w-auto object-contain [image-rendering:pixelated]"
                     />
                     {preset.tag === "original" && (

@@ -3,10 +3,16 @@ import {
   pruneUntrackedIssues,
   setMeta,
   touchRepoSynced,
+  updateIssueLinkedPrs,
   upsertSyncedIssue,
 } from "./db";
-import { getGhCliStatus, listRepoIssues, viewGhIssue } from "./gh";
-import type { SyncSummary, TrackedIssue } from "./types";
+import {
+  fetchLinkedPrsForIssues,
+  getGhCliStatus,
+  listRepoIssues,
+  viewGhIssue,
+} from "./gh";
+import { makeIssueId, type SyncSummary, type TrackedIssue } from "./types";
 
 export async function syncAllFromGithub(options?: {
   repoOnly?: string;
@@ -35,6 +41,7 @@ export async function syncAllFromGithub(options?: {
 
   for (const repo of trackedRepos) {
     try {
+      const syncedNumbers: number[] = [];
       if (repo.syncScope === "assigned") {
         // Fetch open assigned issues (full body + comments)
         const openAssigned = await listRepoIssues(
@@ -45,6 +52,7 @@ export async function syncAllFromGithub(options?: {
         );
         for (const issue of openAssigned) {
           upsertSyncedIssue(issue);
+          syncedNumbers.push(issue.number);
           assignedFetched++;
           totalUpserted++;
         }
@@ -59,6 +67,7 @@ export async function syncAllFromGithub(options?: {
           );
           for (const issue of closedAssigned) {
             upsertSyncedIssue(issue);
+            syncedNumbers.push(issue.number);
             assignedFetched++;
             totalUpserted++;
           }
@@ -71,8 +80,24 @@ export async function syncAllFromGithub(options?: {
         );
         for (const issue of repoIssues) {
           upsertSyncedIssue(issue);
+          syncedNumbers.push(issue.number);
           repoIssuesFetched++;
           totalUpserted++;
+        }
+      }
+
+      // Batch-fetch linked Pull Requests for synced issues in this repo
+      if (syncedNumbers.length > 0) {
+        try {
+          const prMap = await fetchLinkedPrsForIssues(
+            repo.fullName,
+            syncedNumbers
+          );
+          for (const [num, prs] of prMap.entries()) {
+            updateIssueLinkedPrs(makeIssueId(repo.fullName, num), prs);
+          }
+        } catch {
+          // non-fatal: keep synced issues even if GraphQL PR lookup fails
         }
       }
 
@@ -107,6 +132,12 @@ export async function refreshSingleIssue(
   repo: string,
   number: number
 ): Promise<TrackedIssue> {
-  const fresh = await viewGhIssue(repo, number);
-  return upsertSyncedIssue(fresh);
+  const [fresh, prMap] = await Promise.all([
+    viewGhIssue(repo, number),
+    fetchLinkedPrsForIssues(repo, [number]).catch(() => null),
+  ]);
+  return upsertSyncedIssue({
+    ...fresh,
+    linkedPrs: prMap ? (prMap.get(number) ?? []) : undefined,
+  });
 }

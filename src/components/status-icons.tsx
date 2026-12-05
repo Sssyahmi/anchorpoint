@@ -7,13 +7,21 @@ import {
   CircleDashed,
   CircleDot,
   Clock,
+  GitMerge,
+  GitPullRequest,
+  GitPullRequestClosed,
+  GitPullRequestDraft,
   Minus,
   SignalHigh,
   SignalLow,
   SignalMedium,
   XCircle,
 } from "lucide-react";
-import type { LocalPriority, LocalStatus } from "@/lib/types";
+import type {
+  LinkedPullRequest,
+  LocalPriority,
+  LocalStatus,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function StatusIcon({
@@ -58,4 +66,58 @@ export function PriorityIcon({
     case "none":
       return <Minus className={cn("h-3.5 w-3.5 text-[var(--text-muted)]", className)} />;
   }
+}
+
+export function PrStateIcon({
+  pr,
+  className,
+}: {
+  pr: Pick<LinkedPullRequest, "state" | "isDraft">;
+  className?: string;
+}) {
+  if (pr.state === "MERGED") {
+    return (
+      <GitMerge className={cn("h-3 w-3 text-[var(--closed-text)]", className)} />
+    );
+  }
+  if (pr.state === "CLOSED") {
+    return (
+      <GitPullRequestClosed
+        className={cn("h-3 w-3 text-[var(--warn-text)]", className)}
+      />
+    );
+  }
+  if (pr.isDraft) {
+    return (
+      <GitPullRequestDraft
+        className={cn("h-3 w-3 text-muted-foreground", className)}
+      />
+    );
+  }
+  return (
+    <GitPullRequest className={cn("h-3 w-3 text-[var(--open-text)]", className)} />
+  );
+}
+
+export function prBadgeTone(
+  pr: Pick<LinkedPullRequest, "state" | "isDraft">
+): string {
+  if (pr.state === "MERGED") {
+    return "bg-[var(--closed-bg)] text-[var(--closed-text)] border-[var(--closed-border)]";
+  }
+  if (pr.state === "CLOSED") {
+    return "bg-[var(--warn-bg)] text-[var(--warn-text)] border-[var(--warn-border)]";
+  }
+  if (pr.isDraft) {
+    return "bg-muted/60 text-muted-foreground border-border";
+  }
+  return "bg-[var(--open-bg)] text-[var(--open-text)] border-[var(--open-border)]";
+}
+
+export function prStateLabel(
+  pr: Pick<LinkedPullRequest, "state" | "isDraft">
+): string {
+  if (pr.state === "MERGED") return "Merged";
+  if (pr.state === "CLOSED") return "Closed";
+  return pr.isDraft ? "Draft" : "Open";
 }

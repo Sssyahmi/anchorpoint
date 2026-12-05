@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -33,7 +33,13 @@ import {
   type TrackedIssue,
 } from "@/lib/types";
 import { cn, formatRelativeTime, labelBadgeStyle } from "@/lib/utils";
-import { PriorityIcon, StatusIcon } from "./status-icons";
+import {
+  PriorityIcon,
+  PrStateIcon,
+  prBadgeTone,
+  prStateLabel,
+  StatusIcon,
+} from "./status-icons";
 
 export type ListGroupBy = "status" | "group";
 
@@ -61,7 +67,7 @@ interface IssueGroup {
   items: TrackedIssue[];
 }
 
-export function IssueListView({
+export const IssueListView = memo(function IssueListView({
   issues,
   groupBy,
   currentLogin,
@@ -179,7 +185,7 @@ export function IssueListView({
                       key={issue.id}
                       onClick={() => onSelectIssue(issue)}
                       className={cn(
-                        "group flex items-center gap-2.5 px-4 py-2.5 text-sm cursor-pointer",
+                        "group flex items-center gap-2.5 px-4 py-2.5 text-sm cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_48px]",
                         selected
                           ? "bg-[var(--accent-soft-bg)]"
                           : "bg-background/35 hover:bg-accent/65"
@@ -300,11 +306,38 @@ export function IssueListView({
                         )}
                       </div>
 
-                      {/* Flex col 5: Title */}
+                      {/* Flex col 5: Title + Linked PR pill */}
                       <div className="flex-1 min-w-0 flex items-center gap-2">
                         <span className="truncate font-medium text-[13.5px] text-foreground">
                           {issue.title}
                         </span>
+                        {issue.linkedPrs?.length > 0 && (() => {
+                          const primaryPr = issue.linkedPrs[0];
+                          const extraPrs = issue.linkedPrs.length - 1;
+                          return (
+                            <a
+                              href={primaryPr.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              title={`PR #${primaryPr.number} (${prStateLabel(primaryPr)}): ${primaryPr.title}${
+                                extraPrs > 0
+                                  ? `\n+${extraPrs} more linked PR${extraPrs > 1 ? "s" : ""}`
+                                  : ""
+                              }`}
+                              className={cn(
+                                "inline-flex items-center gap-1 h-5 px-1.5 rounded-full border text-[10px] font-mono font-semibold shrink-0 hover:brightness-110 transition",
+                                prBadgeTone(primaryPr)
+                              )}
+                            >
+                              <PrStateIcon pr={primaryPr} className="h-2.5 w-2.5 shrink-0" />
+                              <span>#{primaryPr.number}</span>
+                              {extraPrs > 0 && (
+                                <span className="opacity-80">+{extraPrs}</span>
+                              )}
+                            </a>
+                          );
+                        })()}
                         {issue.localPinned && (
                           <Pin className="h-3 w-3 text-[var(--pin-text)] shrink-0" />
                         )}
@@ -406,4 +439,4 @@ export function IssueListView({
       })}
     </div>
   );
-}
+});

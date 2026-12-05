@@ -17,6 +17,7 @@ Keep your personal workflow (statuses, priorities, pins, private notes, and drag
   - **Kanban board** with drag-and-drop status columns (`@dnd-kit`)
   - **Activity timeline** across comments (filterable by commenter or "Latest by others")
   - **Draggable sidebar** for reordering views, tracked repos, and monorepo sub-groups
+- **Linked Pull Requests:** Automatically detects PRs linked to each issue (via `Closes #N` or cross-references) using batched GitHub GraphQL queries and displays color-coded Open / Draft / Merged / Closed badges in the list, board, and detail drawer.
 - **Explicit GitHub actions:** Sync repos, create issues, edit title/body/labels, post comments, and close/reopen issues on GitHub only when you click the button.
 - **Optional monorepo sub-groups:** Split a large monorepo into color-coded modules in the sidebar and filters using an optional local `data/repo-groups.json` file.
 - **Customizable workspace:** GitHub Dimmed & Light themes, command palette (`Ctrl+K`), custom local pixel backgrounds, and 6 original pixel-art walking companions along the bottom bar.

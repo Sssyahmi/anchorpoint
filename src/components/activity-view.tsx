@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import {
   ArrowUpRight,
   ChevronDown,
@@ -77,7 +77,7 @@ function isLongComment(body: string): boolean {
   return body.length > 360 || lines > 6;
 }
 
-export function ActivityView({
+export const ActivityView = memo(function ActivityView({
   issues,
   currentLogin,
   onlyAuthor,
@@ -227,7 +227,7 @@ export function ActivityView({
                     <article
                       key={entry.key}
                       className={cn(
-                        "rounded-xl border bg-card/76 overflow-hidden shadow-xs",
+                        "rounded-xl border bg-card/76 overflow-hidden shadow-xs [content-visibility:auto] [contain-intrinsic-size:auto_220px]",
                         selected
                           ? "border-primary ring-1 ring-[var(--accent-soft-border)]"
                           : "border-border hover:border-input"
@@ -400,4 +400,4 @@ export function ActivityView({
       </div>
     </div>
   );
-}
+});

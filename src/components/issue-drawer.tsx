@@ -63,7 +63,13 @@ import {
   labelBadgeStyle,
 } from "@/lib/utils";
 import { MarkdownView } from "./markdown-view";
-import { PriorityIcon, StatusIcon } from "./status-icons";
+import {
+  PriorityIcon,
+  PrStateIcon,
+  prBadgeTone,
+  prStateLabel,
+  StatusIcon,
+} from "./status-icons";
 
 interface IssueDrawerProps {
   issue: TrackedIssue | null;
@@ -413,6 +419,26 @@ export function IssueDrawer({
             >
               {issue.ghState === "OPEN" ? "GitHub Open" : "GitHub Closed"}
             </Badge>
+            {issue.linkedPrs?.length > 0 && (
+              <a
+                href={issue.linkedPrs[0].url}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`PR #${issue.linkedPrs[0].number} (${prStateLabel(issue.linkedPrs[0])}): ${issue.linkedPrs[0].title}`}
+                className={cn(
+                  "inline-flex items-center gap-1 h-5 px-2 rounded-full border text-[10.5px] font-mono font-semibold hover:brightness-110 transition",
+                  prBadgeTone(issue.linkedPrs[0])
+                )}
+              >
+                <PrStateIcon pr={issue.linkedPrs[0]} className="h-3 w-3 shrink-0" />
+                <span>PR #{issue.linkedPrs[0].number}</span>
+                {issue.linkedPrs.length > 1 && (
+                  <span className="opacity-80">
+                    +{issue.linkedPrs.length - 1}
+                  </span>
+                )}
+              </a>
+            )}
             {loadingDetail && (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent-soft-text)]" />
             )}
@@ -891,6 +917,52 @@ export function IssueDrawer({
             </div>
 
             <Separator />
+
+            {/* Linked Pull Requests */}
+            {issue.linkedPrs?.length > 0 && (
+              <>
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Linked Pull Requests
+                    </span>
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      {issue.linkedPrs.length}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {issue.linkedPrs.map((pr) => (
+                      <a
+                        key={`${pr.repo}#${pr.number}`}
+                        href={pr.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block rounded-md border border-border bg-card/70 px-2.5 py-2 hover:border-input hover:bg-[var(--accent-soft-hover)] transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-foreground">
+                            <PrStateIcon pr={pr} className="h-3.5 w-3.5 shrink-0" />
+                            <span>#{pr.number}</span>
+                          </span>
+                          <span
+                            className={cn(
+                              "inline-flex items-center px-1.5 py-0.5 rounded border text-[9.5px] font-semibold uppercase tracking-wide",
+                              prBadgeTone(pr)
+                            )}
+                          >
+                            {prStateLabel(pr)}
+                          </span>
+                        </div>
+                        <div className="text-[11.5px] text-foreground/90 leading-snug line-clamp-2">
+                          {pr.title}
+                        </div>
+                      </a>
+                    ))}
+                  </div>
+                </div>
+                <Separator />
+              </>
+            )}
 
             {/* Metadata */}
             <div className="space-y-2 text-xs">

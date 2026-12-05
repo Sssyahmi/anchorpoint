@@ -193,19 +193,33 @@ export function TrackerShell() {
   const [walker, setWalker] = useState<WalkerSettings>(loadWalkerSettings);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(BG_STORAGE_KEY, JSON.stringify(background));
-    } catch {
-      // ignore
-    }
+    document.documentElement.style.setProperty(
+      "--bg-layer-opacity",
+      String(background.opacity)
+    );
+    const t = setTimeout(() => {
+      try {
+        window.localStorage.setItem(BG_STORAGE_KEY, JSON.stringify(background));
+      } catch {
+        // ignore
+      }
+    }, 150);
+    return () => clearTimeout(t);
   }, [background]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(WALKER_STORAGE_KEY, JSON.stringify(walker));
-    } catch {
-      // ignore
-    }
+    document.documentElement.style.setProperty(
+      "--walker-size",
+      `${walker.size}px`
+    );
+    const t = setTimeout(() => {
+      try {
+        window.localStorage.setItem(WALKER_STORAGE_KEY, JSON.stringify(walker));
+      } catch {
+        // ignore
+      }
+    }, 150);
+    return () => clearTimeout(t);
   }, [walker]);
 
   // Filters
@@ -612,7 +626,10 @@ export function TrackerShell() {
           .map((g) => `${g.name} ${g.shortName}`)
           .join(" ");
         const commentersText = issue.comments.map((c) => c.author).join(" ");
-        const hay = `${issue.repo} ${groupText} #${issue.number} ${issue.title} ${issue.author} ${commentersText} ${issue.labels.map((l) => l.name).join(" ")} ${issue.localNotes}`.toLowerCase();
+        const prsText = (issue.linkedPrs ?? [])
+          .map((pr) => `#${pr.number} pr ${pr.title}`)
+          .join(" ");
+        const hay = `${issue.repo} ${groupText} #${issue.number} ${issue.title} ${issue.author} ${commentersText} ${prsText} ${issue.labels.map((l) => l.name).join(" ")} ${issue.localNotes}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -695,20 +712,44 @@ export function TrackerShell() {
       ? allGroups.find((g) => g.key === filterGroup)
       : null;
 
+  const handleSyncAll = useCallback(() => {
+    void syncNow();
+  }, [syncNow]);
+
+  const handleSyncRepo = useCallback(
+    (r: string) => {
+      void syncNow(r);
+    },
+    [syncNow]
+  );
+
+  const handleOpenAddRepo = useCallback(() => setAddRepoOpen(true), []);
+  const handleOpenCommand = useCallback(() => setCommandOpen(true), []);
+  const handleOpenNewIssue = useCallback(() => setNewIssueOpen(true), []);
+  const handleMoveStatus = useCallback(
+    (id: string, localStatus: LocalStatus) => {
+      void handleUpdateLocal(id, { localStatus });
+    },
+    [handleUpdateLocal]
+  );
+
   return (
     <div className="relative h-screen w-screen flex overflow-hidden bg-background text-foreground">
-      {/* Pixelated anime GIF background layer (zero blur for 60fps scroll) */}
+      {/* Pixelated GIF background layer (GPU-promoted, opacity driven by CSS var) */}
       {background.url && (
         <div
           aria-hidden="true"
-          className="pointer-events-none select-none fixed inset-0 z-0 overflow-hidden"
+          className="pointer-events-none select-none fixed inset-0 z-0 overflow-hidden [contain:strict]"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={background.url}
             alt=""
-            style={{ opacity: background.opacity }}
-            className="w-full h-full object-cover [image-rendering:pixelated]"
+            decoding="async"
+            style={{
+              opacity: `var(--bg-layer-opacity, ${background.opacity})` as unknown as number,
+            }}
+            className="w-full h-full object-cover [image-rendering:pixelated] will-change-[opacity] transform-gpu"
           />
         </div>
       )}
@@ -724,12 +765,12 @@ export function TrackerShell() {
         background={background}
         walker={walker}
         onSelectView={setActiveView}
-        onSyncAll={() => syncNow()}
-        onSyncRepo={(r) => syncNow(r)}
-        onOpenAddRepo={() => setAddRepoOpen(true)}
+        onSyncAll={handleSyncAll}
+        onSyncRepo={handleSyncRepo}
+        onOpenAddRepo={handleOpenAddRepo}
         onRemoveRepo={handleRemoveRepo}
-        onOpenCommand={() => setCommandOpen(true)}
-        onOpenNewIssue={() => setNewIssueOpen(true)}
+        onOpenCommand={handleOpenCommand}
+        onOpenNewIssue={handleOpenNewIssue}
         onToggleTheme={toggleTheme}
         onChangeBackground={setBackground}
         onChangeWalker={setWalker}
@@ -862,7 +903,7 @@ export function TrackerShell() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter by title, #num, group, label, or notes..."
+              placeholder="Filter by title, #num, PR, group, label, or notes..."
               className="h-7 pl-8 pr-7 text-xs bg-card"
             />
             {searchQuery && (
@@ -1104,9 +1145,7 @@ export function TrackerShell() {
               issues={visibleIssues}
               selectedIssueId={selectedIssueId}
               onSelectIssue={handleSelectIssue}
-              onMoveStatus={(id, localStatus) =>
-                handleUpdateLocal(id, { localStatus })
-              }
+              onMoveStatus={handleMoveStatus}
             />
           )}
         </div>
@@ -1126,19 +1165,21 @@ export function TrackerShell() {
         />
       )}
 
-      {/* Command Palette */}
-      <CommandPalette
-        open={commandOpen}
-        issues={issues}
-        theme={theme}
-        onClose={() => setCommandOpen(false)}
-        onSelectIssue={handleSelectIssue}
-        onSyncAll={() => syncNow()}
-        onOpenNewIssue={() => setNewIssueOpen(true)}
-        onOpenAddRepo={() => setAddRepoOpen(true)}
-        onSwitchDisplay={setDisplayMode}
-        onToggleTheme={toggleTheme}
-      />
+      {/* Command Palette (mounted only while open to avoid reconciling items on every render) */}
+      {commandOpen && (
+        <CommandPalette
+          open={commandOpen}
+          issues={issues}
+          theme={theme}
+          onClose={() => setCommandOpen(false)}
+          onSelectIssue={handleSelectIssue}
+          onSyncAll={() => syncNow()}
+          onOpenNewIssue={() => setNewIssueOpen(true)}
+          onOpenAddRepo={() => setAddRepoOpen(true)}
+          onSwitchDisplay={setDisplayMode}
+          onToggleTheme={toggleTheme}
+        />
+      )}
 
       {/* New GitHub Issue Dialog */}
       {newIssueOpen && (

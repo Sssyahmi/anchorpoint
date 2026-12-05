@@ -5,6 +5,7 @@ import {
   type GhState,
   type IssueComment,
   type IssueLabel,
+  type LinkedPullRequest,
   type LocalPriority,
   type LocalStatus,
   type RepoSyncScope,
@@ -57,6 +58,7 @@ function initSchema(db: DatabaseSync) {
       milestone TEXT NOT NULL DEFAULT '',
       comments_count INTEGER NOT NULL DEFAULT 0,
       comments_json TEXT NOT NULL DEFAULT '[]',
+      linked_prs_json TEXT NOT NULL DEFAULT '[]',
       details_loaded INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
@@ -81,6 +83,17 @@ function initSchema(db: DatabaseSync) {
   if (!hasSyncScope) {
     db.exec(
       "ALTER TABLE tracked_repos ADD COLUMN sync_scope TEXT NOT NULL DEFAULT 'assigned'"
+    );
+  }
+
+  // Add linked_prs_json column to existing databases if missing
+  const issueCols = db.prepare("PRAGMA table_info(issues)").all();
+  const hasLinkedPrs = issueCols.some(
+    (c) => String(c.name) === "linked_prs_json"
+  );
+  if (!hasLinkedPrs) {
+    db.exec(
+      "ALTER TABLE issues ADD COLUMN linked_prs_json TEXT NOT NULL DEFAULT '[]'"
     );
   }
 }
@@ -120,6 +133,7 @@ function rowToIssue(row: Record<string, unknown>): TrackedIssue {
     milestone: String(row.milestone ?? ""),
     commentsCount: Number(row.comments_count ?? 0),
     comments: safeJsonParse<IssueComment[]>(row.comments_json, []),
+    linkedPrs: safeJsonParse<LinkedPullRequest[]>(row.linked_prs_json, []),
     detailsLoaded: Boolean(row.details_loaded),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -257,6 +271,7 @@ export interface UpsertIssueInput {
   milestone?: string;
   commentsCount: number;
   comments?: IssueComment[];
+  linkedPrs?: LinkedPullRequest[];
   detailsLoaded: boolean;
   createdAt: string;
   updatedAt: string;
@@ -279,9 +294,9 @@ export function upsertSyncedIssue(input: UpsertIssueInput): TrackedIssue {
       `INSERT INTO issues (
         id, repo, number, title, body, gh_state, state_reason, url, author,
         assignees_json, labels_json, milestone, comments_count, comments_json,
-        details_loaded, created_at, updated_at, synced_at,
+        linked_prs_json, details_loaded, created_at, updated_at, synced_at,
         local_status, local_priority, local_notes, local_pinned, local_sort_order
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, 0)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, 0)`
     ).run(
       id,
       input.repo,
@@ -297,6 +312,7 @@ export function upsertSyncedIssue(input: UpsertIssueInput): TrackedIssue {
       input.milestone ?? "",
       input.commentsCount,
       JSON.stringify(input.comments ?? []),
+      JSON.stringify(input.linkedPrs ?? []),
       input.detailsLoaded ? 1 : 0,
       input.createdAt,
       input.updatedAt,
@@ -331,6 +347,10 @@ export function upsertSyncedIssue(input: UpsertIssueInput): TrackedIssue {
   const nextComments = input.detailsLoaded
     ? JSON.stringify(input.comments ?? [])
     : JSON.stringify(existing.comments);
+  const nextLinkedPrs =
+    input.linkedPrs !== undefined
+      ? JSON.stringify(input.linkedPrs)
+      : JSON.stringify(existing.linkedPrs);
   const nextMilestone = input.detailsLoaded
     ? (input.milestone ?? "")
     : existing.milestone;
@@ -351,6 +371,7 @@ export function upsertSyncedIssue(input: UpsertIssueInput): TrackedIssue {
       milestone = ?,
       comments_count = ?,
       comments_json = ?,
+      linked_prs_json = ?,
       details_loaded = ?,
       created_at = ?,
       updated_at = ?,
@@ -369,6 +390,7 @@ export function upsertSyncedIssue(input: UpsertIssueInput): TrackedIssue {
     nextMilestone,
     input.commentsCount,
     nextComments,
+    nextLinkedPrs,
     nextDetailsLoaded,
     input.createdAt,
     input.updatedAt,
@@ -378,6 +400,17 @@ export function upsertSyncedIssue(input: UpsertIssueInput): TrackedIssue {
   );
 
   return getIssueById(id)!;
+}
+
+export function updateIssueLinkedPrs(
+  id: string,
+  linkedPrs: LinkedPullRequest[]
+): void {
+  const db = getDb();
+  db.prepare("UPDATE issues SET linked_prs_json = ? WHERE id = ?").run(
+    JSON.stringify(linkedPrs),
+    id
+  );
 }
 
 export interface LocalIssuePatch {

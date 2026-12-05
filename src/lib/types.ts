@@ -10,6 +10,18 @@ export type LocalPriority = "urgent" | "high" | "medium" | "low" | "none";
 
 export type GhState = "OPEN" | "CLOSED";
 
+export type PrState = "OPEN" | "MERGED" | "CLOSED";
+
+export interface LinkedPullRequest {
+  number: number;
+  title: string;
+  state: PrState;
+  isDraft: boolean;
+  url: string;
+  repo: string;
+  mergedAt: string | null;
+}
+
 export interface IssueLabel {
   name: string;
   color: string;
@@ -39,6 +51,7 @@ export interface TrackedIssue {
   milestone: string;
   commentsCount: number;
   comments: IssueComment[];
+  linkedPrs: LinkedPullRequest[];
   detailsLoaded: boolean;
   createdAt: string;
   updatedAt: string;

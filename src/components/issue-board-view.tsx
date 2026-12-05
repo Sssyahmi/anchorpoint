@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -28,7 +28,13 @@ import {
   type TrackedIssue,
 } from "@/lib/types";
 import { cn, formatRelativeTime, labelBadgeStyle } from "@/lib/utils";
-import { PriorityIcon, StatusIcon } from "./status-icons";
+import {
+  PriorityIcon,
+  PrStateIcon,
+  prBadgeTone,
+  prStateLabel,
+  StatusIcon,
+} from "./status-icons";
 
 interface IssueBoardViewProps {
   issues: TrackedIssue[];
@@ -122,6 +128,33 @@ function BoardCard({
               {lbl.name}
             </Badge>
           ))}
+        </div>
+      )}
+
+      {issue.linkedPrs?.length > 0 && (
+        <div className="flex flex-wrap gap-1 mb-2">
+          {issue.linkedPrs.slice(0, 2).map((pr) => (
+            <a
+              key={`${pr.repo}#${pr.number}`}
+              href={pr.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              title={`PR #${pr.number} (${prStateLabel(pr)}): ${pr.title}`}
+              className={cn(
+                "inline-flex items-center gap-1 h-4 px-1.5 rounded-full border text-[10px] font-mono font-semibold hover:brightness-110 transition",
+                prBadgeTone(pr)
+              )}
+            >
+              <PrStateIcon pr={pr} className="h-2.5 w-2.5 shrink-0" />
+              <span>#{pr.number}</span>
+            </a>
+          ))}
+          {issue.linkedPrs.length > 2 && (
+            <span className="text-[10px] font-mono text-muted-foreground self-center">
+              +{issue.linkedPrs.length - 2}
+            </span>
+          )}
         </div>
       )}
 
@@ -252,7 +285,7 @@ function DroppableColumn({
   );
 }
 
-export function IssueBoardView({
+export const IssueBoardView = memo(function IssueBoardView({
   issues,
   selectedIssueId,
   onSelectIssue,
@@ -319,4 +352,4 @@ export function IssueBoardView({
       </div>
     </div>
   );
-}
+});

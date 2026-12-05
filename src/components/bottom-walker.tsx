@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { ActiveWalker, WalkerSettings } from "@/lib/walkers";
 import { cn } from "@/lib/utils";
 
@@ -38,11 +38,17 @@ function hashSeed(id: string): number {
   return Math.abs(h);
 }
 
-export function BottomWalker({ walker }: BottomWalkerProps) {
+export const BottomWalker = memo(function BottomWalker({
+  walker,
+}: BottomWalkerProps) {
   const { items, size, speed } = walker;
 
   const trackRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const spriteRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const spriteWidthsRef = useRef<Map<string, number>>(new Map());
+  const viewWidthRef = useRef<number>(
+    typeof window !== "undefined" ? window.innerWidth : 1280
+  );
   const motionsRef = useRef<Map<string, WalkerMotion>>(new Map());
   const speedRef = useRef(speed);
   const sizeRef = useRef(size);
@@ -55,6 +61,12 @@ export function BottomWalker({ walker }: BottomWalkerProps) {
 
   useEffect(() => {
     sizeRef.current = size;
+    // Refresh cached sprite widths whenever committed size changes
+    for (const [id, node] of spriteRefs.current.entries()) {
+      if (node.offsetWidth > 0) {
+        spriteWidthsRef.current.set(id, node.offsetWidth);
+      }
+    }
   }, [size]);
 
   useEffect(() => {
@@ -108,10 +120,19 @@ export function BottomWalker({ walker }: BottomWalkerProps) {
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let rafId = 0;
     let lastTs = performance.now();
+    viewWidthRef.current = window.innerWidth;
+
+    const measureWidths = () => {
+      for (const item of items) {
+        const w = spriteRefs.current.get(item.id)?.offsetWidth;
+        if (w && w > 0) spriteWidthsRef.current.set(item.id, w);
+      }
+    };
+    measureWidths();
 
     const getMaxX = (id: string) => {
-      const spriteW = spriteRefs.current.get(id)?.offsetWidth || sizeRef.current;
-      return Math.max(EDGE_MARGIN, window.innerWidth - spriteW - EDGE_MARGIN);
+      const spriteW = spriteWidthsRef.current.get(id) || sizeRef.current;
+      return Math.max(EDGE_MARGIN, viewWidthRef.current - spriteW - EDGE_MARGIN);
     };
 
     const step = (now: number) => {
@@ -190,6 +211,8 @@ export function BottomWalker({ walker }: BottomWalkerProps) {
     };
 
     const onResize = () => {
+      viewWidthRef.current = window.innerWidth;
+      measureWidths();
       for (const item of items) {
         const m = motions.get(item.id);
         const el = trackRefs.current.get(item.id);
@@ -339,10 +362,14 @@ export function BottomWalker({ walker }: BottomWalkerProps) {
                 src={spriteSrc}
                 alt=""
                 draggable={false}
+                decoding="async"
+                onLoad={(e) => {
+                  const w = e.currentTarget.offsetWidth;
+                  if (w > 0) spriteWidthsRef.current.set(item.id, w);
+                }}
                 style={{
-                  height: `${size}px`,
+                  height: `var(--walker-size, ${size}px)`,
                   transform: vis.facing === -1 ? "scaleX(-1)" : undefined,
-                  filter: "drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45))",
                 }}
                 className="w-auto object-contain [image-rendering:pixelated]"
               />
@@ -352,4 +379,4 @@ export function BottomWalker({ walker }: BottomWalkerProps) {
       })}
     </div>
   );
-}
+});
