@@ -28,12 +28,15 @@ export async function POST(req: Request) {
       lastSyncSummary: getLastSyncSummary(),
     };
 
-    return NextResponse.json({
-      summary,
-      meta,
-      repos: listTrackedRepos(),
-      issues: listIssues(),
-    });
+    return NextResponse.json(
+      {
+        summary,
+        meta,
+        repos: listTrackedRepos(),
+        issues: listIssues(),
+      },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Sync failed" },

@@ -76,9 +76,85 @@ function preprocessGithubImages(markdown: string): string {
   });
 }
 
+const TASK_ITEM_LINE_REGEX = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\](?:\s|$))/;
+
+/**
+ * Maps 1-based line numbers of GFM task list items (ignoring fenced code blocks)
+ * to their 0-based task index. Pure and StrictMode-safe.
+ */
+function mapTaskItemLines(markdown: string): Map<number, number> {
+  const map = new Map<number, number>();
+  const lines = markdown.split(/\r?\n/);
+  let inFence = false;
+  let fenceChar = "";
+  let taskIdx = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const ch = fenceMatch[1][0];
+      if (!inFence) {
+        inFence = true;
+        fenceChar = ch;
+      } else if (ch === fenceChar) {
+        inFence = false;
+        fenceChar = "";
+      }
+      continue;
+    }
+    if (!inFence && TASK_ITEM_LINE_REGEX.test(line)) {
+      map.set(i + 1, taskIdx++);
+    }
+  }
+  return map;
+}
+
+/**
+ * Toggles the Nth (0-based) GFM task list checkbox in raw Markdown while
+ * skipping fenced code blocks. Returns the updated Markdown or null if not found.
+ */
+export function toggleTaskCheckboxInMarkdown(
+  markdown: string,
+  targetIndex: number
+): string | null {
+  const eol = markdown.includes("\r\n") ? "\r\n" : "\n";
+  const lines = markdown.split(/\r?\n/);
+  let inFence = false;
+  let fenceChar = "";
+  let taskIdx = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const ch = fenceMatch[1][0];
+      if (!inFence) {
+        inFence = true;
+        fenceChar = ch;
+      } else if (ch === fenceChar) {
+        inFence = false;
+        fenceChar = "";
+      }
+      continue;
+    }
+    if (inFence) continue;
+    const match = line.match(TASK_ITEM_LINE_REGEX);
+    if (match) {
+      if (taskIdx === targetIndex) {
+        const nextMark = match[2] === " " ? "x" : " ";
+        lines[i] = line.replace(TASK_ITEM_LINE_REGEX, `$1${nextMark}$3`);
+        return lines.join(eol);
+      }
+      taskIdx++;
+    }
+  }
+  return null;
+}
+
 /**
  * Auto-links GitHub issue and PR references (`#1234`, `PR #2846`, `owner/repo#123`)
- * in plain Markdown text while skipping code blocks, inline code, links, and URLs.
+ * in a single pass while skipping code blocks, inline code, existing links, and URLs.
  */
 function autolinkGithubRefs(markdown: string, repo?: string): string {
   const tokenRegex =
@@ -90,34 +166,47 @@ function autolinkGithubRefs(markdown: string, repo?: string): string {
       // Odd indices are matched protected tokens — leave untouched
       if (idx % 2 === 1) return segment;
 
-      // 1. Cross-repo references: owner/repo#123
-      let out = segment.replace(
-        /\b([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(\d+)\b/g,
-        "[$1#$2](https://github.com/$1/issues/$2)"
-      );
-
-      if (repo) {
-        // 2. Explicit PR references: PR #2846 or pull request #2846
-        out = out.replace(
-          /\b(PR|pull request)\s+#(\d+)\b/gi,
-          (_, prefix: string, num: string) =>
-            `[${prefix} #${num}](https://github.com/${repo}/pull/${num})`
-        );
-
-        // 3. Same-repo issue/PR references: #2846 (GitHub redirects /issues/N to /pull/N if PR)
-        out = out.replace(
-          /(^|[\s([,;:])#(\d+)\b/g,
-          (_, lead: string, num: string) =>
-            `${lead}[#${num}](https://github.com/${repo}/issues/${num})`
+      if (!repo) {
+        return segment.replace(
+          /\b([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(\d+)\b/g,
+          "[$1#$2](https://github.com/$1/issues/$2)"
         );
       }
 
-      return out;
+      // Single-pass replacement so `PR #123` is never double-matched by `#123`
+      return segment.replace(
+        /\b([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(\d+)\b|\b(PR|pull request)\s+#(\d+)\b|(^|[\s([,;:])#(\d+)\b/gi,
+        (
+          full,
+          crossRepo: string | undefined,
+          crossNum: string | undefined,
+          prPrefix: string | undefined,
+          prNum: string | undefined,
+          sameLead: string | undefined,
+          sameNum: string | undefined
+        ) => {
+          if (crossRepo && crossNum) {
+            return `[${crossRepo}#${crossNum}](https://github.com/${crossRepo}/issues/${crossNum})`;
+          }
+          if (prPrefix && prNum) {
+            return `[${prPrefix} #${prNum}](https://github.com/${repo}/pull/${prNum})`;
+          }
+          if (sameNum !== undefined) {
+            return `${sameLead ?? ""}[#${sameNum}](https://github.com/${repo}/issues/${sameNum})`;
+          }
+          return full;
+        }
+      );
     })
     .join("");
 }
 
-function buildMarkdownComponents(issueRef?: MarkdownIssueRef): Components {
+function buildMarkdownComponents(
+  issueRef: MarkdownIssueRef | undefined,
+  taskLineMap: Map<number, number>,
+  onToggleCheckbox?: (taskIndex: number, nextChecked: boolean) => void,
+  checkboxDisabled?: boolean
+): Components {
   return {
     h1: ({ children }) => (
       <h1 className="text-lg font-semibold mt-4 mb-1.5 border-b border-[var(--border-subtle)] pb-1">
@@ -235,19 +324,37 @@ function buildMarkdownComponents(issueRef?: MarkdownIssueRef): Components {
         {children}
       </td>
     ),
-    input: ({ type, checked, ...props }) => {
+    input: ({ type, checked, node, disabled, ...props }) => {
       if (type === "checkbox") {
+        const line = node?.position?.start?.line;
+        const taskIndex =
+          typeof line === "number" ? taskLineMap.get(line) : undefined;
+        const isChecked = Boolean(checked);
+
+        if (onToggleCheckbox && taskIndex !== undefined) {
+          return (
+            <input
+              type="checkbox"
+              checked={isChecked}
+              disabled={Boolean(checkboxDisabled)}
+              onChange={() => onToggleCheckbox(taskIndex, !isChecked)}
+              title="Click to toggle on GitHub"
+              className="mr-1.5 accent-[var(--primary)] align-middle cursor-pointer disabled:opacity-50 disabled:cursor-wait"
+            />
+          );
+        }
+
         return (
           <input
             type="checkbox"
-            checked={Boolean(checked)}
+            checked={isChecked}
             readOnly
-            className="mr-1.5 accent-indigo-500 align-middle"
-            {...props}
+            disabled={disabled ?? true}
+            className="mr-1.5 accent-[var(--primary)] align-middle"
           />
         );
       }
-      return <input type={type} {...props} />;
+      return <input type={type} disabled={disabled} {...props} />;
     },
     hr: () => <hr className="border-[var(--border-subtle)] my-3" />,
   };
@@ -257,10 +364,14 @@ export const MarkdownView = memo(function MarkdownView({
   content,
   issueRef,
   emptyText = "No description provided.",
+  onToggleCheckbox,
+  checkboxDisabled = false,
 }: {
   content: string;
   issueRef?: MarkdownIssueRef;
   emptyText?: string;
+  onToggleCheckbox?: (taskIndex: number, nextChecked: boolean) => void;
+  checkboxDisabled?: boolean;
 }) {
   const repo = issueRef?.repo;
   const number = issueRef?.number;
@@ -271,12 +382,17 @@ export const MarkdownView = memo(function MarkdownView({
     return autolinkGithubRefs(withImages, repo);
   }, [content, repo]);
 
+  const taskLineMap = useMemo(() => mapTaskItemLines(processed), [processed]);
+
   const components = useMemo(
     () =>
       buildMarkdownComponents(
-        repo && number ? { repo, number } : undefined
+        repo && number ? { repo, number } : undefined,
+        taskLineMap,
+        onToggleCheckbox,
+        checkboxDisabled
       ),
-    [repo, number]
+    [repo, number, taskLineMap, onToggleCheckbox, checkboxDisabled]
   );
 
   if (!processed.trim()) {

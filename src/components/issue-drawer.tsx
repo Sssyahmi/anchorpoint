@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import {
   CheckCircle2,
   ExternalLink,
@@ -62,7 +62,7 @@ import {
   formatShortDate,
   labelBadgeStyle,
 } from "@/lib/utils";
-import { MarkdownView } from "./markdown-view";
+import { MarkdownView, toggleTaskCheckboxInMarkdown } from "./markdown-view";
 import {
   PriorityIcon,
   PrStateIcon,
@@ -175,6 +175,43 @@ export function IssueDrawer({
   const [editTitle, setEditTitle] = useState(issue?.title ?? "");
   const [editBody, setEditBody] = useState(issue?.body ?? "");
   const [savingGhEdit, setSavingGhEdit] = useState(false);
+  const [togglingCheckbox, setTogglingCheckbox] = useState(false);
+
+  const handleToggleCheckbox = useCallback(
+    async (taskIndex: number) => {
+      if (!issue || togglingCheckbox) return;
+      const nextBody = toggleTaskCheckboxInMarkdown(issue.body, taskIndex);
+      if (!nextBody || nextBody === issue.body) return;
+
+      const previousIssue = issue;
+      setTogglingCheckbox(true);
+      onIssueReplaced({ ...issue, body: nextBody });
+      try {
+        const res = await fetch("/api/issues/gh-edit", {
+          method: "PATCH",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: issue.id,
+            body: nextBody,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to update checkbox");
+        onIssueReplaced(data.issue);
+        onNotify("Updated checkbox on GitHub.");
+      } catch (err) {
+        onIssueReplaced(previousIssue);
+        onNotify(
+          err instanceof Error ? err.message : "Failed to update checkbox",
+          "error"
+        );
+      } finally {
+        setTogglingCheckbox(false);
+      }
+    },
+    [issue, togglingCheckbox, onIssueReplaced, onNotify]
+  );
 
   const [changingState, setChangingState] = useState(false);
   const [closePromptOpen, setClosePromptOpen] = useState(false);
@@ -578,6 +615,8 @@ export function IssueDrawer({
                     <MarkdownView
                       content={issue.body}
                       issueRef={{ repo: issue.repo, number: issue.number }}
+                      onToggleCheckbox={handleToggleCheckbox}
+                      checkboxDisabled={togglingCheckbox}
                     />
                   )}
                 </div>

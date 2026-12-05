@@ -244,6 +244,8 @@ export function TrackerShell() {
   const [toast, setToast] = useState<Toast | null>(null);
 
   const didAutoSync = useRef(false);
+  const detailReqSeq = useRef(0);
+  const lastFocusRefreshRef = useRef(0);
 
   const notify = useCallback((msg: string, tone: "ok" | "error" = "ok") => {
     const id = Date.now();
@@ -270,6 +272,7 @@ export function TrackerShell() {
       try {
         const res = await fetch("/api/sync", {
           method: "POST",
+          cache: "no-store",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(repoOnly ? { repoOnly } : {}),
         });
@@ -301,7 +304,7 @@ export function TrackerShell() {
   // Initial bootstrap from SQLite, then auto-sync once if DB is empty
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/bootstrap")
+    fetch("/api/bootstrap", { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
         if (cancelled) return;
@@ -380,20 +383,23 @@ export function TrackerShell() {
     });
   }, []);
 
-  const handleSelectIssue = useCallback(
-    async (issue: TrackedIssue) => {
-      setSelectedIssueId(issue.id);
-      if (!issue.detailsLoaded) {
-        setLoadingDetail(true);
-        try {
-          const res = await fetch(
-            `/api/issues/detail?id=${encodeURIComponent(issue.id)}`
-          );
-          const data = await res.json();
-          if (res.ok && data.issue) {
-            replaceIssueInState(data.issue);
-          }
-        } finally {
+  const refreshIssueSilently = useCallback(
+    async (id: string) => {
+      const seq = ++detailReqSeq.current;
+      setLoadingDetail(true);
+      try {
+        const res = await fetch(
+          `/api/issues/detail?id=${encodeURIComponent(id)}&refresh=true`,
+          { cache: "no-store" }
+        );
+        const data = await res.json();
+        if (res.ok && data.issue) {
+          replaceIssueInState(data.issue);
+        }
+      } catch {
+        // silent background refresh — keep cached copy visible on transient errors
+      } finally {
+        if (detailReqSeq.current === seq) {
           setLoadingDetail(false);
         }
       }
@@ -401,12 +407,44 @@ export function TrackerShell() {
     [replaceIssueInState]
   );
 
+  const handleSelectIssue = useCallback(
+    async (issue: TrackedIssue) => {
+      setSelectedIssueId(issue.id);
+      // Show cached issue immediately, then refresh latest body/checkboxes/PRs from GitHub
+      void refreshIssueSilently(issue.id);
+    },
+    [refreshIssueSilently]
+  );
+
+  // When returning to this browser tab (e.g. after ticking a checkbox on GitHub),
+  // automatically refresh the currently open issue in the background.
+  useEffect(() => {
+    if (!selectedIssueId) return;
+
+    const triggerRefresh = () => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastFocusRefreshRef.current < 3000) return;
+      lastFocusRefreshRef.current = now;
+      void refreshIssueSilently(selectedIssueId);
+    };
+
+    document.addEventListener("visibilitychange", triggerRefresh);
+    window.addEventListener("focus", triggerRefresh);
+    return () => {
+      document.removeEventListener("visibilitychange", triggerRefresh);
+      window.removeEventListener("focus", triggerRefresh);
+    };
+  }, [selectedIssueId, refreshIssueSilently]);
+
   const handleRefreshSingle = useCallback(
     async (id: string) => {
+      const seq = ++detailReqSeq.current;
       setLoadingDetail(true);
       try {
         const res = await fetch(
-          `/api/issues/detail?id=${encodeURIComponent(id)}&refresh=true`
+          `/api/issues/detail?id=${encodeURIComponent(id)}&refresh=true`,
+          { cache: "no-store" }
         );
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Refresh failed");
@@ -418,7 +456,9 @@ export function TrackerShell() {
           "error"
         );
       } finally {
-        setLoadingDetail(false);
+        if (detailReqSeq.current === seq) {
+          setLoadingDetail(false);
+        }
       }
     },
     [notify, replaceIssueInState]

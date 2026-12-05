@@ -31,13 +31,16 @@ export async function GET() {
     const issues = listIssues();
     const repoGroups = loadRepoGroupsConfig();
 
-    return NextResponse.json({
-      meta,
-      repos,
-      issues,
-      repoGroups,
-      ghError: gh.error ?? null,
-    });
+    return NextResponse.json(
+      {
+        meta,
+        repos,
+        issues,
+        repoGroups,
+        ghError: gh.error ?? null,
+      },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Bootstrap failed" },

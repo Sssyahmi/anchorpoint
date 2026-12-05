@@ -18,11 +18,17 @@ export async function GET(req: Request) {
 
     const existing = getIssueById(id);
     if (existing && existing.detailsLoaded && !refresh) {
-      return NextResponse.json({ issue: existing });
+      return NextResponse.json(
+        { issue: existing },
+        { headers: { "Cache-Control": "no-store, max-age=0" } }
+      );
     }
 
     const fresh = await refreshSingleIssue(parsed.repo, parsed.number);
-    return NextResponse.json({ issue: fresh });
+    return NextResponse.json(
+      { issue: fresh },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to load issue details" },
