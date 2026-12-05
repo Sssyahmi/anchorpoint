@@ -4,6 +4,16 @@ A local-first GitHub issue tracker built with Next.js, TypeScript, Tailwind CSS,
 
 Keep your personal workflow (statuses, priorities, pins, private notes, and drag-and-drop Kanban) completely local in SQLite, while syncing and updating GitHub issues only when you choose to.
 
+## Preview
+
+### List View (Status Groups, Monorepo Modules & Linked PR Badges)
+
+![AnchorPoint List View](docs/preview-list.png)
+
+### Kanban Board View
+
+![AnchorPoint Kanban Board](docs/preview-board.png)
+
 ## Features
 
 - **Zero-token auth via `gh` CLI:** Reuses your existing `gh auth login` keyring session — no PATs or `.env` secrets to manage.
