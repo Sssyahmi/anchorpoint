@@ -39,3 +39,19 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local sqlite database & optional local config (e.g. data/repo-groups.json)
+/data/
+
+# local-only background GIFs & third-party walker GIFs (only the 6 original walkers are tracked)
+/public/backgrounds/*
+!/public/backgrounds/.gitkeep
+/public/walkers/*.gif
+!/public/walkers/sakura-slime-*.gif
+!/public/walkers/neko-*.gif
+!/public/walkers/spirit-*.gif
+!/public/walkers/onigiri-*.gif
+!/public/walkers/coffee-*.gif
+!/public/walkers/ufo-*.gif
+
+

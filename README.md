@@ -1,36 +1,102 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AnchorPoint
+
+A local-first GitHub issue tracker built with Next.js, TypeScript, Tailwind CSS, and Node 24's built-in `node:sqlite`, powered directly by your local GitHub CLI (`gh`).
+
+Keep your personal workflow (statuses, priorities, pins, private notes, and drag-and-drop Kanban) completely local in SQLite, while syncing and updating GitHub issues only when you choose to.
+
+## Features
+
+- **Zero-token auth via `gh` CLI:** Reuses your existing `gh auth login` keyring session — no PATs or `.env` secrets to manage.
+- **Local-first SQLite cache (`data/tracker.db`):** Fast filtering, instant search, and offline browsing of cached issues, comments, and images.
+- **Private local workflow layer (never pushed to GitHub):**
+  - Custom local statuses (`Backlog`, `Todo`, `In Progress`, `In Review`, `Done`, `Canceled`)
+  - Local priority levels (`Urgent`, `High`, `Medium`, `Low`, `None`)
+  - Pinned / starred issues and private markdown notes per issue
+- **Multiple views:**
+  - **List view** (groupable by status or repo/sub-group)
+  - **Kanban board** with drag-and-drop status columns (`@dnd-kit`)
+  - **Activity timeline** across comments (filterable by commenter or "Latest by others")
+  - **Draggable sidebar** for reordering views, tracked repos, and monorepo sub-groups
+- **Explicit GitHub actions:** Sync repos, create issues, edit title/body/labels, post comments, and close/reopen issues on GitHub only when you click the button.
+- **Optional monorepo sub-groups:** Split a large monorepo into color-coded modules in the sidebar and filters using an optional local `data/repo-groups.json` file.
+- **Customizable workspace:** GitHub Dimmed & Light themes, command palette (`Ctrl+K`), custom local pixel backgrounds, and 6 original pixel-art walking companions along the bottom bar.
+
+## Tech Stack
+
+- **Framework:** Next.js 16 (App Router, Turbopack), React 19, TypeScript
+- **UI:** Tailwind CSS v4, shadcn/ui (`@base-ui/react`), Lucide icons
+- **Interactions:** `@dnd-kit/core` + `@dnd-kit/sortable`, `cmdk`, `react-markdown` + `remark-gfm`
+- **Storage:** Node 24 built-in `node:sqlite` (zero native C++ build dependencies)
+- **GitHub integration:** Local GitHub CLI (`gh`)
+
+## Prerequisites
+
+- **Node.js 24+** (uses built-in `node:sqlite`)
+- **GitHub CLI (`gh`)** installed and authenticated:
+
+```bash
+gh auth login
+gh auth status
+```
 
 ## Getting Started
 
-First, run the development server:
-
 ```bash
+git clone https://github.com/Sssyahmi/anchorpoint.git
+cd anchorpoint
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3456`, click **+ Add** in the sidebar to track any repository you have access to (`owner/repo`), and hit **Sync GitHub**.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+For a production build:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run build
+npm run start
+```
 
-## Learn More
+## Optional: Monorepo Sub-Groups
 
-To learn more about Next.js, take a look at the following resources:
+If you track a monorepo with multiple teams or modules, copy `repo-groups.example.json` to `data/repo-groups.json` (gitignored) and map your labels or title prefixes to colored sub-groups:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+cp repo-groups.example.json data/repo-groups.json
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Reload the app and AnchorPoint will automatically render collapsible, draggable sub-groups under that repository in the sidebar and filters.
 
-## Deploy on Vercel
+## Optional: Custom Backgrounds & Walkers
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+AnchorPoint ships with 6 original pixel-art walking companions. You can also:
+- Click **Scene** in the sidebar footer to upload your own background or walker GIFs/images (stored locally under `data/`).
+- Or drop GIF/PNG/WebP/JPG files directly into `public/backgrounds/` (gitignored) — they are picked up automatically.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+K` / `Cmd+K` | Open command palette |
+| `C` | Create a new GitHub issue |
+| `R` | Sync tracked repositories with GitHub |
+| `1` | Switch to List view |
+| `2` | Switch to Kanban Board view |
+| `Esc` | Close open drawer or modal |
+
+## Security
+
+Because AnchorPoint runs locally using your authenticated `gh` CLI session, it is hardened against common localhost attack vectors:
+
+- **Loopback-only binding:** Both `npm run dev` and `npm run start` bind exclusively to `127.0.0.1:3456` (not exposed to LAN/Wi-Fi).
+- **CSRF & DNS-rebinding guard (`src/proxy.ts`):** All `/api/*` routes reject non-loopback `Host` headers and block cross-origin / cross-site mutating requests.
+- **No shell interpolation & parameterized SQL:** `gh` CLI calls use `execFile` with explicit `--flag=value` arguments (preventing shell and flag injection), and all SQLite queries use bound parameters.
+- **Hardened media & markdown handling:** The GitHub image proxy enforces an HTTPS host allowlist, redirect validation, a 15 MB stream cap, and raster-only MIME types (blocking inline SVG XSS). Uploaded scenes/walkers are validated by magic bytes and served with `nosniff` + sandbox CSP headers, and markdown renders without raw HTML.
+
+## Inspiration
+
+UI and sync workflow inspired by [`ln-dev7/circle`](https://github.com/ln-dev7/circle) and [`usekaneo/kaneo`](https://github.com/usekaneo/kaneo).
+
+## License
+
+MIT

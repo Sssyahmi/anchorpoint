@@ -1,0 +1,35 @@
+{
+  "owner/monorepo": {
+    "groupLabel": "Module",
+    "hiddenLabels": ["monorepo"],
+    "groups": [
+      {
+        "key": "web",
+        "name": "Web App",
+        "shortName": "WEB",
+        "color": "#3b82f6",
+        "labels": ["web", "frontend"],
+        "titleKeywords": ["web:", "frontend:"],
+        "isPrimary": true
+      },
+      {
+        "key": "api",
+        "name": "API",
+        "shortName": "API",
+        "color": "#10b981",
+        "labels": ["api", "backend"],
+        "titleKeywords": ["api:", "backend:"],
+        "isPrimary": true
+      },
+      {
+        "key": "mobile",
+        "name": "Mobile",
+        "shortName": "MOB",
+        "color": "#a855f7",
+        "labels": ["mobile", "ios", "android"],
+        "titleKeywords": ["mobile:"],
+        "isPrimary": true
+      }
+    ]
+  }
+}
